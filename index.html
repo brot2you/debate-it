@@ -133,10 +133,13 @@ body.project #projbar:hover,body.project #projbar:focus-within{opacity:1}
 .screen-card{text-align:center;font-size:clamp(20px,2.6vw,34px)}
 .screen-card img{width:80px;height:80px}
 .regie-screen main{max-width:1600px;margin:auto;padding:22px}
-.regie-screen #screenFull{position:fixed;bottom:8px;right:8px;opacity:.6}
+.regie-screen #screenBar{position:fixed;bottom:10px;right:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:#fff;border:2px solid var(--ink);border-radius:14px;padding:6px;z-index:9;opacity:0;transition:opacity .3s}
+.regie-screen.bar-on #screenBar,.regie-screen #screenBar:hover,.regie-screen #screenBar:focus-within{opacity:1}
+.regie-screen #screenHint{font-size:13px;color:#586782;padding:0 6px}
+.regie-screen{cursor:none}.regie-screen.bar-on{cursor:auto}
 .regie-screen #screenStatus{position:fixed;bottom:8px;left:8px;background:#fff;color:#17243d;border-radius:8px;padding:0 8px}
 .regie-screen.screen-black,.project.screen-black{background:#000}
-.regie-screen.screen-black #screenFull{opacity:0}.regie-screen.screen-black #screenFull:hover{opacity:1}
+
 @media(max-width:600px){main{padding:10px}.panel{padding:13px;box-shadow:3px 3px 0 var(--ink)}nav{justify-content:flex-start;gap:4px;padding:6px}nav button{width:70px}.navart{width:46px;height:46px}.navlabel{font-size:10px}.vox{width:70px}header{padding:14px}.timer{letter-spacing:-1px}.corners{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){button{transition:none}.turnclock.over{animation:none}}
 @media print{
@@ -607,7 +610,7 @@ function teamsHTML(x, teacher) {
   return x.teams.map(function (t, i) {
     var st = teamStance(x, i);
     return '<div class="team' + (x.active === i ? ' selected' : '') + '">' + pic(TEAMART[i], 'teamart') + '<h2>' + esc(t.name) + '</h2>' + (st ? '<span class="tag">' + st + '</span>' : '') +
-      (x.scoreMode === 'off' ? '' : '<div class="score">' + (x.scoreMode === 'visible' ? t.score : '—') + '</div>') + '<div data-k="t' + i + '">' + fmt(t.seconds) + ' de parole</div>' +
+      (x.scoreMode === 'off' ? '' : '<div class="score">' + (x.scoreMode === 'visible' ? t.score : '—') + '</div>') + '<div data-k="t' + i + '">' + (teacher ? fmt(t.seconds) + ' de parole' : '') + '</div>' +
       (teacher ? '<div class="row" style="justify-content:center">' + btn('Parole', 'selectTeam(' + i + ')') + (x.scoreMode !== 'off' ? [1, 2, 3, -1].map(function (n) { return btn(n > 0 ? '+' + n : String(n), 'score(' + i + ',' + n + ',\'Manuel\')'); }).join('') : '') + '</div>' : '') + '</div>';
   }).join('');
 }
@@ -637,14 +640,37 @@ function unproject() {
   if (document.fullscreenElement && document.exitFullscreen) { try { var p = document.exitFullscreen(); if (p && p.catch) p.catch(function () { }); } catch (e) { } }
   render();
 }
-function openRegie() {
+var regieWarn = false;
+/* Un seul écran (ou écrans en mode « dupliquer ») : la fenêtre de projection recouvrirait la régie. */
+function singleScreen() { return window.screen && window.screen.isExtended === false; }
+function openRegie(force) {
+  if (!screenOpen() && singleScreen() && !force) {
+    if (document.body.classList.contains('project')) unproject();
+    regieWarn = true; page = 'arena'; render(); window.scrollTo(0, 0); return;
+  }
+  regieWarn = false;
   if (!screenOpen()) {
-    screenWindow = window.open(location.href.split('#')[0] + '#projection-regie', 'debate_projection', 'popup,width=1100,height=750');
-    if (!screenWindow) { say('Autorisez les fenêtres contextuelles pour ouvrir la projection.'); return; }
-    lastSent = null;
+    screenWindow = window.open(location.href.split('#')[0] + '#projection-regie', 'debate_projection', 'popup,width=960,height=600,left=40,top=40');
+    if (!screenWindow) { say('Autorisez les fenêtres contextuelles pour ouvrir la projection.'); render(); return; }
+    lastSent = null; placeOnSecondScreen();
   }
   if (document.body.classList.contains('project')) unproject();
-  page = 'arena'; render(); say('Régie ouverte : déplacez la fenêtre de projection vers le deuxième écran, puis cliquez sur « Plein écran ».'); push();
+  page = 'arena'; render(); say('Régie ouverte. Si la fenêtre de projection n’est pas sur le vidéoprojecteur, faites-la glisser dessus puis cliquez sur « Plein écran ». Pour la quitter : touche Échap, puis « Fermer ».'); push();
+}
+/* Chrome / Edge : place directement la fenêtre sur l'autre écran (une autorisation peut être demandée). */
+function placeOnSecondScreen() {
+  if (!window.getScreenDetails || singleScreen()) return;
+  try {
+    window.getScreenDetails().then(function (det) {
+      var other = null;
+      for (var i = 0; i < det.screens.length; i++) if (det.screens[i] !== det.currentScreen) { other = det.screens[i]; break; }
+      if (other && screenOpen()) { try { screenWindow.moveTo(other.availLeft, other.availTop); screenWindow.resizeTo(other.availWidth, other.availHeight); } catch (e) { } }
+    }, function () { });
+  } catch (e) { }
+}
+function regieWarning() {
+  if (!regieWarn) return '';
+  return '<section class="panel" style="border-color:#b93650"><h2>Un seul écran détecté</h2><p>Votre ordinateur affiche la même image sur l’écran et sur le vidéoprojecteur (mode <b>dupliquer</b>). La fenêtre de projection recouvrirait alors la régie et vous ne pourriez plus rien piloter.</p><ul class="rules"><li><b>Solution simple :</b> utilisez « Projeter » (un seul écran, avec une barre de commandes discrète en bas à droite).</li><li><b>Pour la régie double écran :</b> passez en mode <b>étendu</b> (Windows : touches <b>⊞ Win + P</b> → « Étendre » ; Mac : Réglages → Moniteurs → désactiver « Recopie vidéo »), puis recliquez sur « Régie double écran ».</li></ul><div class="row">' + btn('⛶ Projeter sur un seul écran', 'regieWarn=false;project()', 'primary') + btn('Ouvrir la régie quand même', 'openRegie(true)') + btn('Annuler', 'regieWarn=false;render()') + '</div></section>';
 }
 function closeScreen() { if (screenOpen()) screenWindow.close(); screenWindow = null; render(); }
 function applyRegieTime() { var v = Number($('regieTime').value); if (!isNum(v) || v < 0 || v > 7200) { say('Durée invalide.'); return; } act(function () { sync(); var x = d(); x.remaining = Math.floor(v); x.started = Date.now(); if (!v && x.clockMode === 'down') x.running = false; }); }
@@ -663,10 +689,17 @@ function push() {
     fillClocks(root, c); fillClocks($('projbar'), c);
   }
 }
+function exitFullscreen() { if (document.fullscreenElement && document.exitFullscreen) { try { var p = document.exitFullscreen(); if (p && p.catch) p.catch(function () { }); } catch (e) { } } }
 function screenInit() {
   document.body.className = 'regie-screen'; document.title = 'DEBATE IT! — Projection';
-  document.body.innerHTML = '<main id="screenMain"><p>En attente de la régie professeur…</p></main><button type="button" id="screenFull">Plein écran</button><div id="screenStatus" role="status"></div>';
-  $('screenFull').onclick = fullscreen;
+  document.body.innerHTML = '<main id="screenMain"><p>En attente de la régie professeur…</p></main><div id="screenBar" class="show"><button type="button" id="screenFull">⛶ Plein écran</button><button type="button" id="screenBack">↩ Revenir à la régie</button><button type="button" id="screenClose" class="danger">✕ Fermer la projection</button><span id="screenHint">Échap : quitter le plein écran</span></div><div id="screenStatus" role="status"></div>';
+  $('screenFull').onclick = function () { if (document.fullscreenElement) exitFullscreen(); else fullscreen(); };
+  $('screenBack').onclick = function () { exitFullscreen(); try { if (window.opener) window.opener.focus(); } catch (e) { } };
+  $('screenClose').onclick = function () { exitFullscreen(); window.close(); };
+  var hideT = 0;
+  function showBar() { document.body.classList.add('bar-on'); clearTimeout(hideT); hideT = setTimeout(function () { document.body.classList.remove('bar-on'); }, 3000); }
+  document.addEventListener('mousemove', showBar); document.addEventListener('touchstart', showBar); showBar();
+  document.addEventListener('keydown', function (e) { var k = (e.key || '').toLowerCase(); if (k === 'f') { if (document.fullscreenElement) exitFullscreen(); else fullscreen(); } if (k === 'r') $('screenBack').onclick(); showBar(); });
   window.addEventListener('message', function (e) {
     if (e.source !== window.opener || !originOk(e.origin) || !e.data || e.data.type !== 'debate-screen') return;
     var p = e.data.packet; lastSeen = Date.now();
@@ -682,7 +715,7 @@ function screenInit() {
 /* ---------- Pages ---------- */
 function arena() {
   var x = d(), ph = phrases(), p = ph[x.phrase % ph.length], c = curChallenge(x), f = formatOf(x);
-  var h = '<section class="panel arena-stage"><div class="row"><span class="tag">' + esc(f.label) + '</span><span class="tag">' + esc(PHASES[x.phase]) + '</span>' + (speakingPhase(x.phase) ? '' : '<span class="tag warn">Le temps de parole ne compte pas pendant cette phase</span>') + '<span class="grow"></span>' + btn('⛶ Projeter', 'project()') + btn('▣ Régie double écran', 'openRegie()', 'primary') + '</div>';
+  var h = regieWarning() + '<section class="panel arena-stage"><div class="row"><span class="tag">' + esc(f.label) + '</span><span class="tag">' + esc(PHASES[x.phase]) + '</span>' + (speakingPhase(x.phase) ? '' : '<span class="tag warn">Le temps de parole ne compte pas pendant cette phase</span>') + '<span class="grow"></span>' + btn('⛶ Projeter', 'project()') + btn('▣ Régie double écran', 'openRegie()', 'primary') + '</div>';
   h += '<div class="motion">' + esc(x.title) + '</div><div class="grid">' + teamsHTML(x, true) + '</div>';
   h += '<div class="timer" data-k="main">' + fmt(x.clockMode === 'down' ? x.remaining : x.elapsed) + '</div>';
   h += '<div class="row" style="justify-content:center"><button type="button" class="primary" onclick="toggle()"><span data-k="startlabel">' + (x.running ? 'Pause' : 'Démarrer') + '</span></button>' + btn('Réinitialiser', 'phase(d().phase)', '', 'p5_3') + btn('+15 s', 'addTime(15)', '', 'p5_5') + btn('−15 s', 'addTime(-15)') + '</div>';
